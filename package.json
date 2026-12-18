@@ -1,0 +1,62 @@
+{
+  "name": "dsh-reply-suggestion",
+  "version": "0.1.0",
+  "description": "Show a model-generated next reply as the composer placeholder after each assistant turn in DeepSeek Harness; press Tab to fill the draft.",
+  "license": "MIT",
+  "author": "wang.y (https://github.com/w6022511)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/w6022511/dsh-reply-suggestion.git"
+  },
+  "homepage": "https://github.com/w6022511/dsh-reply-suggestion#readme",
+  "bugs": {
+    "url": "https://github.com/w6022511/dsh-reply-suggestion/issues"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/text.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md",
+    "LICENSE",
+    "screenshots.json",
+    "assets",
+    "locale"
+  ],
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-web",
+    "reply-suggestion",
+    "placeholder",
+    "autocomplete",
+    "tab",
+    "ui-enhancement"
+  ],
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.2.1-rc.2"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/text.js && node --test test/*.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [],
+      "platform": "web"
+    }
+  }
+}

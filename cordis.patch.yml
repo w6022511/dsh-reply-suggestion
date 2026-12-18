@@ -1,0 +1,6 @@
+# dsh-reply-suggestion 的 profile 加载层：插入一个 Host 插件条目。
+# 浏览器半通过 package.json 的 dsh.client 声明被发现，Host 半走常规 loader。
+- insert:
+    - id: dsh-reply-suggestion
+      name: 'dsh-reply-suggestion'
+      config: {}

@@ -1,0 +1,111 @@
+# dsh-reply-suggestion
+
+[简体中文](README.md) | **English**
+
+Adds a context-aware **next-reply suggestion** to DeepSeek Harness's composer. After the assistant finishes a turn, a short suggested reply appears as the input placeholder; press `Tab` to accept it into the draft, then edit or send it your way.
+
+<table>
+  <tr>
+    <td align="center"><img src="assets/screenshots/01-suggestion-placeholder.png" width="280" alt="After the assistant replies, the empty composer shows the suggestion 好的 with a Tab keycap"><br><sub>1. Suggestion appears after the turn completes</sub></td>
+    <td align="center"><img src="assets/screenshots/02-free-typing.png" width="280" alt="The user types freely and the suggestion hides itself"><br><sub>2. Type freely; the suggestion gets out of the way</sub></td>
+    <td align="center"><img src="assets/screenshots/03-tab-fills-draft.png" width="280" alt="After pressing Tab, 好的 becomes an editable draft in the composer"><br><sub>3. Tab accepts it as an editable draft</sub></td>
+  </tr>
+</table>
+
+> Screenshots come from the real desktop DSH Web UI. Only the central test conversation and composer are kept; the sidebar, account, workspace paths, model and permission details have been cropped out.
+
+## What it does
+
+- After a main-session assistant turn completes **normally**, if the composer is empty, it shows one short suggested next reply in place of the native placeholder, with a `Tab` keycap.
+- The suggestion is **never sent automatically and is not written to the draft**. You can still click the composer and type whatever you want.
+- As soon as you start typing, attach a file, or the composer needs its native placeholder (for example a running status or slash-command hints), the suggestion yields automatically.
+- When the suggestion is visible, focus is in that composer input, and you press plain `Tab`, the suggestion is inserted as plain text and becomes an editable draft. **You remain in control of sending.**
+
+## Install
+
+Requires DeepSeek Harness `>= 0.2.1-rc.2` and a desktop or browser Web conversation UI. Verified on DSH `0.2.1-rc.2` desktop.
+
+### From a Release (recommended)
+
+Download `dsh-reply-suggestion-0.1.0.tgz` from [Releases](https://github.com/w6022511/dsh-reply-suggestion/releases), then install it into your target profile:
+
+```powershell
+dsh plugin add ./dsh-reply-suggestion-0.1.0.tgz
+```
+
+### From source
+
+```powershell
+git clone https://github.com/w6022511/dsh-reply-suggestion.git
+cd dsh-reply-suggestion
+npm pack
+dsh plugin add ./dsh-reply-suggestion-0.1.0.tgz
+```
+
+You can also install this directory from the DSH Plugins management page and enable the `dsh-reply-suggestion` package. After installing, reload or refresh as DSH prompts, confirm the plugin is enabled, and check that the composer works normally. To uninstall, disable or remove the plugin from Plugins management.
+
+## Usage
+
+1. Send an ordinary message in a main session and wait for the assistant to finish its answer.
+2. With an empty composer, a suggestion such as `好的` appears at the placeholder position with a `Tab` keycap.
+3. Click the composer and type: the suggestion disappears and your input is unaffected.
+4. If the suggestion is still visible, press `Tab`: the whole suggestion becomes the draft, with normal editing and cursor behavior. Keep editing and send when you are ready.
+5. If no suggestion appears, the turn may have produced no usable text, the composer may need its native placeholder for another state, or the model route may be temporarily unavailable. In that case the native placeholder stays in place and the plugin falls back silently.
+
+`Shift+Tab`, `Tab` with `Ctrl` / `Alt` / `Meta`, and `Tab` during IME composition are never intercepted. Without a visible suggestion, `Tab` behaves exactly as DSH normally does. At most one suggestion is kept per session after a turn; a new turn or session disposal clears it.
+
+## Privacy and network
+
+- **Never sends automatically:** accepting only fills the draft; the send button is still yours to press.
+- **Makes one extra model call:** after each completed assistant turn, the plugin uses DSH Host's `ctx.llm` with the actual provider, model and parameters recorded for that turn to request a very short suggestion. Recent conversation excerpts are therefore sent to the model provider configured in your DSH, just like a regular chat turn.
+- **Bounded input and output:** only genuine user messages and non-empty assistant messages from recent history are used, up to 12 messages; each message keeps at most the last 1,200 characters for a total budget of at most 6,000 characters; output is capped at 160 tokens with a 25-second timeout.
+- **No new third parties:** no telemetry, analytics, external requests or third-party dependencies. The plugin creates no new session, consumes no conversation turn and does not write back to the session transcript.
+- **Suggestions live in memory only:** stored in the Host process per session, capped at 80 Unicode code points; cleared on Host restart or plugin disposal. The browser receives them over an authenticated same-origin SSE stream.
+- **No sensitive text in logs:** plugin logs only record error names or codes, never conversation content, suggested text or model credentials. Repository screenshots are cropped and contain no account, email, path or provider details.
+
+If you do not want the current conversation to generate one more model request, do not install this plugin: its core behavior is reading recent context after each turn and asking the current model for a suggestion. Failures do not trigger retry storms or error popups.
+
+## How it works
+
+- **Host (`lib/index.js`):** a regular DSH Host entry with `inject = ['webServer', 'llm', 'sessions']`. It listens to `session/event`, triggers on `turn/end` when `reason.kind === 'completed'`, remembers the route from `request/header`, and calls `ctx.llm.prepareCall(route, signal)` plus `call.stream(...)`. `turn/start`, a newer completed turn, or `session/disposed` clears old suggestions and aborts stale generation; subagent sessions do not trigger it. Text sanitization, history excerpts and block-stream collection live in `lib/text.js`, using `block-end` text blocks and ignoring reasoning / tool-call blocks.
+- **Transport:** authenticated same-origin `GET /__dsh-reply-suggestion/events` SSE (`auth: 'required'`, reusing DSH auth). New or reconnecting clients receive a full snapshot first, followed by a comment heartbeat every 20 seconds. Push only; no cross-origin write endpoint.
+- **Client (`lib/client.js`):** a hand-written, zero-build IIFE bundle loaded through the platform `window.__ModuleLoader__`, with `inject = ['slots']`. React comes from the platform's `require('react')`, so no framework is bundled. A low-priority `conversation.input.placeholder` slot chain renders the suggestion; a hidden `conversation.input.overlay` probe locates the composer card.
+- **Tab guard:** intercepts only when `event.key === 'Tab'`, no modifiers are held, focus is inside `[data-composer-input]`, and the encounter actually contains this plugin's suggestion for that card. It then calls `inputActions.setDraft(text)`. Accepted suggestions are suppressed in page memory; if `setDraft` throws, the suppression is rolled back so `Tab` works again once recovered. Plugin disposal cleans up listeners, SSE, slot registrations and in-memory state.
+
+## Compatibility
+
+- Only targets DSH's browser / desktop Web shell. It does not modify DSH core code or prebuilt frontend assets, and does not affect CLI, TUI or other interfaces.
+- `engines.dsh` is `>=0.2.1-rc.2`; the actually verified version is `0.2.1-rc.2`. Newer versions with changed slots or session event interfaces may need an update.
+- If no reusable model route was recorded for the turn, the provider cannot make the extra call, or generation fails / times out, it silently falls back to the native placeholder.
+
+## Development and tests
+
+Node.js ≥ 20 is only needed for development and tests. The plugin uses DSH's built-in runtime, has **no third-party dependencies**, and needs **no build step**.
+
+```powershell
+npm test        # pure text helpers + Host lifecycle / SSE unit tests
+npm run check   # syntax checks + full test suite
+npm pack --dry-run
+```
+
+Layout:
+
+```text
+dsh-reply-suggestion/
+├─ package.json              # DSH Bundle manifest: Host entry, Web Client, cordis patch
+├─ cordis.patch.yml          # adds the dsh-reply-suggestion loader entry to a profile
+├─ lib/
+│  ├─ index.js               # Host: session events, model call, memory state, SSE
+│  ├─ text.js                # plain-text helpers: sanitize, history excerpt, block stream
+│  └─ client.js              # browser IIFE: placeholder slot, Tab acceptance
+├─ test/                     # text.test.mjs / host.test.mjs
+├─ locale/                   # plugin-market metadata (Chinese / English)
+├─ assets/                   # marketplace icon + sanitized UI screenshots
+├─ screenshots.json          # dsh-market detail-page screenshot list
+├─ README.md / README.en.md  # Chinese default / English docs
+└─ LICENSE                   # MIT
+```
+
+## License
+
+[MIT](LICENSE) © 2026 wang.y

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Reply Suggestion (Tab to accept)",
+    "description": "Shows a model-generated next reply in the empty composer after each assistant turn. Press Tab to fill the draft, keep editing freely, and nothing is sent automatically."
+  }
+}
