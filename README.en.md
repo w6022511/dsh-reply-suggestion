@@ -25,24 +25,34 @@ Adds a context-aware **next-reply suggestion** to DeepSeek Harness's composer. A
 
 Requires DeepSeek Harness `>= 0.2.1-rc.2` and a desktop or browser Web conversation UI. Verified on DSH `0.2.1-rc.2` desktop.
 
-### From a Release (recommended)
+### Desktop app (recommended)
 
-Download `dsh-reply-suggestion-0.1.0.tgz` from [Releases](https://github.com/w6022511/dsh-reply-suggestion/releases), then install it into your target profile:
+The desktop app exclusively manages its Electron `desktop` profile, so an external `dsh plugin` command cannot install into it. Use the in-app Plugins page instead:
+
+1. Download `dsh-reply-suggestion-0.1.1.tgz` from [Releases](https://github.com/w6022511/dsh-reply-suggestion/releases) and note its absolute path (for example `C:\Users\you\Downloads\dsh-reply-suggestion-0.1.1.tgz`).
+2. Open **Plugins → Add plugin** in the sidebar and paste the absolute path of the `.tgz` into the package/source field. The field accepts a package name, Git address, tarball, or absolute local path.
+3. Choose **Install**, then choose **Enable now** when it finishes. If it is not enabled yet, switch `dsh-reply-suggestion` on in the installed plugin card and refresh the page if prompted.
+4. To upgrade, uninstall the old version from the Plugins page first, then install the new `.tgz` as above. To uninstall, remove the plugin from the Plugins page.
+
+### CLI-managed profiles (non-desktop)
+
+Use the CLI only when the profile is managed by the CLI or by your own Web server, and name the profile explicitly:
 
 ```powershell
-dsh plugin add ./dsh-reply-suggestion-0.1.0.tgz
+dsh plugin --profile <profile> add ./dsh-reply-suggestion-0.1.1.tgz
 ```
 
-### From source
+Do not run `dsh plugin --profile desktop add ...` against the Electron desktop app's `desktop` profile: DSH rejects it with `profile "desktop" is managed exclusively by the Electron application`. If you use only the desktop app, follow the section above.
+
+### Build from source
 
 ```powershell
 git clone https://github.com/w6022511/dsh-reply-suggestion.git
 cd dsh-reply-suggestion
 npm pack
-dsh plugin add ./dsh-reply-suggestion-0.1.0.tgz
 ```
 
-You can also install this directory from the DSH Plugins management page and enable the `dsh-reply-suggestion` package. After installing, reload or refresh as DSH prompts, confirm the plugin is enabled, and check that the composer works normally. To uninstall, disable or remove the plugin from Plugins management.
+Then install the generated `dsh-reply-suggestion-0.1.1.tgz`: on desktop, paste its absolute path into **Plugins → Add plugin**; for a CLI-managed profile, run `dsh plugin --profile <profile> add ./dsh-reply-suggestion-0.1.1.tgz`. After installation, confirm the plugin is enabled and the composer works normally.
 
 ## Usage
 

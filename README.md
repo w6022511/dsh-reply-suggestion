@@ -25,24 +25,34 @@
 
 要求：DeepSeek Harness `>= 0.2.1-rc.2`，使用桌面端或浏览器的 Web 会话界面。已在 DSH `0.2.1-rc.2` 桌面端验证。
 
-### 从 Release 安装（推荐）
+### 桌面端（推荐）
 
-从 [Releases](https://github.com/w6022511/dsh-reply-suggestion/releases) 下载 `dsh-reply-suggestion-0.1.0.tgz`，在目标 profile 中安装：
+桌面端的 `desktop` profile 由 Electron 应用托管，外部 `dsh plugin` 命令不能直接写入它。请使用应用内的插件管理页：
+
+1. 从 [Releases](https://github.com/w6022511/dsh-reply-suggestion/releases) 下载 `dsh-reply-suggestion-0.1.1.tgz`，记下它的绝对路径（例如 `D:\Downloads\dsh-reply-suggestion-0.1.1.tgz`）。
+2. 打开左侧 **插件 → 添加插件**，在包名/安装源输入框粘贴该 `.tgz` 的绝对路径。该输入框接受包名、Git 地址、tarball 或本地绝对路径。
+3. 点击 **安装**，完成后点击 **立即启用**；若没有立即启用，在已安装插件卡片中开启 `dsh-reply-suggestion`，再按界面提示刷新页面。
+4. 更新版本时，先在插件管理页卸载旧版，再按上述步骤安装新 `.tgz`；需要卸载时，在插件管理页移除即可。
+
+### CLI 管理的 profile（非桌面端）
+
+仅当 profile 由 CLI 或自行运行的 Web 服务管理时，才使用命令行安装，并显式指定 profile 名称：
 
 ```powershell
-dsh plugin add ./dsh-reply-suggestion-0.1.0.tgz
+dsh plugin --profile <profile> add ./dsh-reply-suggestion-0.1.1.tgz
 ```
 
-### 从源码安装
+不要对 Electron 桌面端的 `desktop` profile 执行 `dsh plugin --profile desktop add ...`：DSH 会以 `profile "desktop" is managed exclusively by the Electron application` 拒绝。只用桌面端时，按上一节操作即可。
+
+### 从源码构建
 
 ```powershell
 git clone https://github.com/w6022511/dsh-reply-suggestion.git
 cd dsh-reply-suggestion
 npm pack
-dsh plugin add ./dsh-reply-suggestion-0.1.0.tgz
 ```
 
-也可以在 DSH 的 Plugins 管理页安装本目录并启用包 `dsh-reply-suggestion`。安装后按 DSH 提示重载或刷新页面，确认插件已启用、输入框能正常工作。需要卸载时，在 Plugins 管理页停用或移除即可。
+随后安装生成的 `dsh-reply-suggestion-0.1.1.tgz`：桌面端在 **插件 → 添加插件** 中填入它的绝对路径；CLI 管理的 profile 使用 `dsh plugin --profile <profile> add ./dsh-reply-suggestion-0.1.1.tgz`。安装完成后确认插件已启用、输入框能正常工作。
 
 ## 使用
 
