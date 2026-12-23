@@ -1,7 +1,7 @@
 {
   "name": "dsh-reply-suggestion",
-  "version": "0.2.0",
-  "description": "Show a model-generated next reply as the composer placeholder after each assistant turn in DeepSeek Harness; press Tab to fill the draft.",
+  "version": "0.3.0",
+  "description": "Show model-generated next-reply candidates as the composer placeholder after each assistant turn in DeepSeek Harness; press Tab to fill the draft, Alt+Arrow to switch candidates.",
   "license": "MIT",
   "author": "wang.y (https://github.com/w6022511)",
   "repository": {
@@ -31,6 +31,7 @@
     "README.md",
     "README.en.md",
     "LICENSE",
+    "CHANGELOG.md",
     "screenshots.json",
     "assets",
     "locale"
@@ -44,6 +45,8 @@
     "placeholder",
     "autocomplete",
     "tab",
+    "alt-arrow",
+    "multiple-suggestions",
     "ui-enhancement"
   ],
   "engines": {

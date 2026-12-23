@@ -212,14 +212,14 @@ test('主会话完成一轮后按当前路由生成建议并广播，下一轮�
 
   assert.equal(harness.prepared.length, 1);
   assert.deepEqual(harness.prepared[0].config, {
-    provider: 'deepseek', model: 'chat', reasoningEffort: 'low', temperature: 0.3, maxTokens: 160,
+    provider: 'deepseek', model: 'chat', reasoningEffort: 'low', temperature: 0.3, maxTokens: 320,
   });
   assert.equal(harness.prepared[0].signal instanceof AbortSignal, true);
   assert.equal(harness.prepared[0].signal.aborted, false);
 
   assert.equal(harness.streams.length, 1);
   const streamOptions = harness.streams[0];
-  assert.equal(streamOptions.maxTokens, 160);
+  assert.equal(streamOptions.maxTokens, 320);
   assert.equal(streamOptions.provider, 'deepseek');
   assert.equal(streamOptions.signal instanceof AbortSignal, true);
   assert.match(streamOptions.system, /下一句回复/);
@@ -474,8 +474,8 @@ test('重试：两次都空则静默放弃，不广播空建议', async () => {
     await flush();
     assert.equal(harness.prepared.length, 2);
     assert.deepEqual(lastSuggestions(client), {});
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /no usable text after 2 attempts/);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /no usable text after 2 attempts/);
   } finally {
     console.warn = originalWarn;
   }
@@ -526,4 +526,110 @@ test('用户原话不会被当成推荐重复展示', async () => {
   // 模型回 "好的"，与用户上一句完全相同，应被判重并最终不展示。
   assert.deepEqual(lastSuggestions(client), {});
   assert.equal(harness.prepared.length, 2);
+});
+
+function textChunks(...lines) {
+  const text = lines.join('\n');
+  return [
+    { type: 'block-start', index: 0, blockType: 'text' },
+    { type: 'text-delta', index: 0, text },
+    { type: 'block-end', index: 0, block: { type: 'text', text } },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ];
+}
+
+function createReplyHarness({ config, replies }) {
+  const options = [];
+  let calls = 0;
+  const harness = createHarness({
+    config,
+    callFactory(callConfig) {
+      return {
+        config: { ...callConfig },
+        stream(streamOptions) {
+          options.push(streamOptions);
+          const lines = replies[Math.min(calls, replies.length - 1)];
+          calls += 1;
+          return streamFrom(textChunks(...lines));
+        },
+      };
+    },
+  });
+  return { harness, options };
+}
+
+test('多候选：默认一次生成三条，SSE 广播 text 与 alternatives，提示词要求三条', async () => {
+  const { harness, options } = createReplyHarness({
+    replies: [['先别改', '顺手补个测试吧', '写好文档']],
+  });
+  const client = openClient(harness);
+  const session = makeSession('main', [user('帮我把接口改一下'), assistant('好的，我先看一下。')]);
+  harness.sessions.set('main', session);
+  harness.emit('session/event', session, {
+    type: 'request/header', data: { header: { config: { provider: 'p', model: 'm' } } },
+  });
+  harness.emit('session/event', session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  await flush();
+
+  assert.equal(harness.prepared.length, 1);
+  assert.equal(options.length, 1);
+  assert.equal(options[0].maxTokens, 320);
+  assert.match(options[0].system, /输出 3 条互不相同的候选/);
+  const main = lastSuggestions(client).main;
+  assert.equal(main.text, '先别改');
+  assert.deepEqual(main.alternatives, ['顺手补个测试吧', '写好文档']);
+  harness.dispose();
+});
+
+test('配置项生效：count / language / instructions 写入提示词，count 限制候选条数', async () => {
+  const { harness, options } = createReplyHarness({
+    config: { count: 2, language: 'en', instructions: '  多用简短口语，别太长。  ' },
+    replies: [['Sounds good, go ahead', 'Maybe later', 'Third line ignored']],
+  });
+  const client = openClient(harness);
+  const session = makeSession('main', [user('帮我看看'), assistant('Done.')]);
+  harness.sessions.set('main', session);
+  harness.emit('session/event', session, {
+    type: 'request/header', data: { header: { config: { provider: 'p', model: 'm' } } },
+  });
+  harness.emit('session/event', session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  await flush();
+
+  const system = options[0].system;
+  assert.match(system, /输出 2 条互不相同的候选/);
+  assert.match(system, /Write every candidate in English/);
+  assert.match(system, /多用简短口语，别太长。/);
+  const main = lastSuggestions(client).main;
+  assert.equal(main.text, 'Sounds good, go ahead');
+  assert.deepEqual(main.alternatives, ['Maybe later']);
+  harness.dispose();
+});
+
+test('跨轮去重：只保留本轮未出现过的新候选，单轮内重复行被合并', async () => {
+  const { harness } = createReplyHarness({
+    config: { count: 3, retry: 0 },
+    replies: [
+      ['先别改', '先别改！', '补个测试'],
+      ['先别改', '补个测试', '再看一下日志'],
+    ],
+  });
+  const client = openClient(harness);
+  const session = makeSession('main', [user('问'), assistant('答')]);
+  harness.sessions.set('main', session);
+  harness.emit('session/event', session, {
+    type: 'request/header', data: { header: { config: { provider: 'p', model: 'm' } } },
+  });
+  harness.emit('session/event', session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  await flush();
+  let main = lastSuggestions(client).main;
+  assert.equal(main.text, '先别改');
+  assert.deepEqual(main.alternatives, ['补个测试']);
+
+  harness.emit('session/event', session, { type: 'turn/start', data: { turn: 2 } });
+  harness.emit('session/event', session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
+  await flush();
+  main = lastSuggestions(client).main;
+  assert.equal(main.text, '再看一下日志');
+  assert.deepEqual(main.alternatives, []);
+  harness.dispose();
 });

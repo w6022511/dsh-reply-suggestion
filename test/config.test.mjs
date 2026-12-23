@@ -55,3 +55,32 @@ test('routeOverrideOf 只在 provider 与 model 同时给出时才覆盖路由',
   assert.equal(routeOverrideOf(normalizeConfig({ model: 'm' })), null);
   assert.equal(routeOverrideOf(normalizeConfig({})), null);
 });
+
+test('normalizeConfig 新字段：count / language / instructions 宽松归一化', () => {
+  assert.equal(DEFAULTS.count, 3);
+  assert.equal(DEFAULTS.maxTokens, 320);
+  assert.equal(DEFAULTS.language, 'auto');
+  assert.equal(DEFAULTS.instructions, '');
+
+  // count 夹在 1–5，支持数字字符串，并按四舍五入取整。
+  assert.equal(normalizeConfig({ count: 9 }).count, 5);
+  assert.equal(normalizeConfig({ count: 0 }).count, 1);
+  assert.equal(normalizeConfig({ count: -3 }).count, 1);
+  assert.equal(normalizeConfig({ count: '2' }).count, 2);
+  assert.equal(normalizeConfig({ count: 'abc' }).count, DEFAULTS.count);
+  assert.equal(normalizeConfig({ count: 2.6 }).count, 3);
+
+  // language 只接受 auto / zh / en，大小写与空白宽松，其余回退 auto。
+  assert.equal(normalizeConfig({ language: ' ZH ' }).language, 'zh');
+  assert.equal(normalizeConfig({ language: 'en' }).language, 'en');
+  assert.equal(normalizeConfig({ language: 'AUTO' }).language, 'auto');
+  assert.equal(normalizeConfig({ language: 'fr' }).language, 'auto');
+  assert.equal(normalizeConfig({ language: 3 }).language, 'auto');
+
+  // instructions 去首尾空白并按码点截到 300，非字符串回退为空。
+  assert.equal(normalizeConfig({ instructions: '  更口语一点  ' }).instructions, '更口语一点');
+  assert.equal(normalizeConfig({ instructions: 123 }).instructions, '');
+  assert.equal(normalizeConfig({ instructions: '   ' }).instructions, '');
+  assert.equal(Array.from(normalizeConfig({ instructions: '字'.repeat(500) }).instructions).length, 300);
+  assert.equal(Array.from(normalizeConfig({ instructions: '😀'.repeat(400) }).instructions).length, 300);
+});

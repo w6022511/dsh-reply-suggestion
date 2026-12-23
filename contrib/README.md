@@ -18,8 +18,8 @@ git push -u origin main
 ## 2. 发布 GitHub Release
 
 ```powershell
-npm pack            # 生成 dsh-reply-suggestion-0.1.1.tgz
-gh release create v0.1.1 dsh-reply-suggestion-0.1.1.tgz --title "v0.1.1" --notes-file release-notes.md
+npm pack            # 生成 dsh-reply-suggestion-<version>.tgz（当前 0.3.0）
+gh release create v0.3.0 dsh-reply-suggestion-0.3.0.tgz --title "v0.3.0" --notes-file CHANGELOG.md
 ```
 
 ## 3. 投稿到 dsh-market 精选目录

@@ -3,13 +3,17 @@ import test from 'node:test';
 
 import {
   HARD_MAX_SUGGESTION_CHARS,
+  MAX_INSTRUCTIONS_CHARS,
   MAX_MESSAGE_CHARS,
+  MAX_SUGGESTIONS,
   MAX_SUGGESTION_CHARS,
+  buildSystemPrompt,
   buildSuggestionInput,
   collectAssistantText,
   createAssistantTextCollector,
   isDuplicateSuggestion,
   sanitizeSuggestion,
+  sanitizeSuggestions,
 } from '../lib/text.js';
 
 function user(text, kind = 'user') {
@@ -216,4 +220,86 @@ test('collectAssistantText 消费异步流中的文本', async () => {
     yield { type: 'finish', reason: { kind: 'stop' } };
   }
   assert.equal(await collectAssistantText(stream()), '好的');
+});
+
+test('sanitizeSuggestions 按行拆出多条候选，清理标签/编号/装饰并跳过空行', () => {
+  const raw = [
+    '```text',
+    '1. 把通用网关抽出来改吧',
+    '- **先别动接口**',
+    '建议回复：好的，我看看。',
+    '',
+    '```',
+  ].join('\n');
+  assert.deepEqual(sanitizeSuggestions(raw, { count: 3 }), [
+    '把通用网关抽出来改吧',
+    '先别动接口',
+    '好的，我看看。',
+  ]);
+});
+
+test('sanitizeSuggestions 批内去重、遵守 count 上限与默认值，并截断超长行', () => {
+  assert.deepEqual(
+    sanitizeSuggestions('好的。\n“好的”\n继续吧\n继续吧！\n下一步先跑测试\n再补文档\n最后发版', { count: 3 }),
+    ['好的。', '继续吧', '下一步先跑测试'],
+  );
+  // 未传 count 时默认最多 5 条；count 越界被夹到 1–5。
+  const seven = Array.from({ length: 7 }, (_, i) => `候选${i + 1}`).join('\n');
+  assert.equal(sanitizeSuggestions(seven).length, MAX_SUGGESTIONS);
+  assert.deepEqual(sanitizeSuggestions(seven, { count: 99 }).length, MAX_SUGGESTIONS);
+  assert.deepEqual(sanitizeSuggestions(seven, { count: 1 }), ['候选1']);
+  assert.deepEqual(sanitizeSuggestions(seven, { count: 0 }), ['候选1']);
+  // 超长行截断为带省略号的合法长度，并按码点计算。
+  const long = sanitizeSuggestions('😀'.repeat(HARD_MAX_SUGGESTION_CHARS + 5), { maxChars: 10, count: 2 });
+  assert.equal(Array.from(long[0]).length, 10);
+  assert.equal(long[0].endsWith('…'), true);
+});
+
+test('sanitizeSuggestions 在无可用文本或非字符串时返回空数组', () => {
+  assert.deepEqual(sanitizeSuggestions(null), []);
+  assert.deepEqual(sanitizeSuggestions(undefined), []);
+  assert.deepEqual(sanitizeSuggestions({ text: '好的' }), []);
+  assert.deepEqual(sanitizeSuggestions('   \n\t\n- \n建议回复：\n```\n```'), []);
+});
+
+test('buildSystemPrompt 按 count 切换单行/多行规则，并夹在 1–5', () => {
+  const single = buildSystemPrompt();
+  assert.match(single, /只输出一行纯文本/);
+  assert.equal(/输出 \d+ 条互不相同/.test(single), false);
+
+  const singleExplicit = buildSystemPrompt({ count: 1 });
+  assert.equal(singleExplicit, single);
+
+  const multi = buildSystemPrompt({ count: 3 });
+  assert.match(multi, /输出 3 条互不相同的候选/);
+  assert.match(multi, /共 3 行/);
+  assert.equal(/只输出一行纯文本/.test(multi), false);
+
+  // 越界 count 被夹到 1–5，非法值回退为单候选。
+  assert.match(buildSystemPrompt({ count: 99 }), /输出 5 条互不相同的候选/);
+  assert.match(buildSystemPrompt({ count: 0 }), /只输出一行纯文本/);
+  assert.equal(buildSystemPrompt({ count: 'x' }), single);
+});
+
+test('buildSystemPrompt 按 language 切换语言规则，未知值回退 auto', () => {
+  const auto = buildSystemPrompt({ count: 2, language: 'auto' });
+  assert.match(auto, /输出语言跟随用户最近消息使用的主要语言/);
+  assert.equal(buildSystemPrompt({ count: 2 }), auto);
+  assert.equal(buildSystemPrompt({ count: 2, language: 'klingon' }), auto);
+  assert.match(buildSystemPrompt({ count: 2, language: 'zh' }), /所有候选使用简体中文/);
+  assert.match(buildSystemPrompt({ count: 2, language: 'en' }), /Write every candidate in English/);
+});
+
+test('buildSystemPrompt 仅在 instructions 非空时追加用户偏好段落', () => {
+  const plain = buildSystemPrompt({ count: 2 });
+  assert.equal(plain.includes('用户额外偏好'), false);
+  assert.equal(buildSystemPrompt({ count: 2, instructions: '   ' }), plain);
+
+  const custom = buildSystemPrompt({ count: 2, instructions: '  语气更口语，少用敬语  ' });
+  assert.match(custom, /用户额外偏好/);
+  assert.equal(custom.includes('语气更口语，少用敬语'), true);
+  assert.equal(custom.includes('  语气更口语'), false);
+  // 追加偏好不改变原有规则文本本身。
+  assert.equal(custom.startsWith(plain), true);
+  assert.equal(MAX_INSTRUCTIONS_CHARS, 300);
 });
