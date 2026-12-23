@@ -1,6 +1,6 @@
 {
   "name": "dsh-reply-suggestion",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Show a model-generated next reply as the composer placeholder after each assistant turn in DeepSeek Harness; press Tab to fill the draft.",
   "license": "MIT",
   "author": "wang.y (https://github.com/w6022511)",
@@ -14,13 +14,17 @@
   },
   "type": "module",
   "main": "lib/index.js",
+  "icon": "./assets/icon-180.png",
   "exports": {
     ".": "./lib/index.js",
+    "./config": "./lib/config.js",
     "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "files": [
     "lib/index.js",
+    "lib/config.js",
     "lib/text.js",
     "lib/client.js",
     "cordis.patch.yml",
@@ -48,7 +52,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/text.js && node --test test/*.test.mjs"
+    "check": "node --check lib/index.js && node --check lib/config.js && node --check lib/client.js && node --check lib/text.js && node --test test/*.test.mjs"
   },
   "dsh": {
     "bundle": {

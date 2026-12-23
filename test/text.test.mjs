@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  HARD_MAX_SUGGESTION_CHARS,
   MAX_MESSAGE_CHARS,
   MAX_SUGGESTION_CHARS,
   buildSuggestionInput,
   collectAssistantText,
   createAssistantTextCollector,
+  isDuplicateSuggestion,
   sanitizeSuggestion,
 } from '../lib/text.js';
 
@@ -61,17 +63,44 @@ test('sanitizeSuggestion 剥离整体代码围栏，保留正文', () => {
   assert.equal(sanitizeSuggestion('```\n```'), null);
 });
 
-test('sanitizeSuggestion 拒绝非文本、空内容、纯装饰与超长候选', () => {
+test('sanitizeSuggestion 拒绝非文本、空内容和纯装饰候选', () => {
   assert.equal(sanitizeSuggestion(null), null);
   assert.equal(sanitizeSuggestion({ text: '好的' }), null);
   assert.equal(sanitizeSuggestion('   \n\t'), null);
   assert.equal(sanitizeSuggestion('- '), null);
   assert.equal(sanitizeSuggestion('建议回复：'), null);
   assert.equal(sanitizeSuggestion('a'.repeat(MAX_SUGGESTION_CHARS)), 'a'.repeat(MAX_SUGGESTION_CHARS));
-  assert.equal(sanitizeSuggestion('a'.repeat(MAX_SUGGESTION_CHARS + 1)), null);
   // 长度按 Unicode 码点而不是 UTF-16 单元计算。
   assert.equal(sanitizeSuggestion('😀'.repeat(MAX_SUGGESTION_CHARS)), '😀'.repeat(MAX_SUGGESTION_CHARS));
-  assert.equal(sanitizeSuggestion('😀'.repeat(MAX_SUGGESTION_CHARS + 1)), null);
+});
+
+test('sanitizeSuggestion 超长候选截断为带省略号的短句，而不是整条丢弃', () => {
+  const long = sanitizeSuggestion('a'.repeat(MAX_SUGGESTION_CHARS + 1));
+  assert.equal(long, 'a'.repeat(MAX_SUGGESTION_CHARS - 1) + '…');
+  assert.equal(long.length, MAX_SUGGESTION_CHARS);
+
+  // 按码点截断，不把 emoji 的代理对切成半个字符。
+  const longEmoji = sanitizeSuggestion('😀'.repeat(HARD_MAX_SUGGESTION_CHARS + 5), { maxChars: HARD_MAX_SUGGESTION_CHARS });
+  assert.equal(Array.from(longEmoji).length, HARD_MAX_SUGGESTION_CHARS);
+  assert.equal(longEmoji.endsWith('…'), true);
+
+  // 尊重配置的 maxChars，并夹在硬上限内。
+  assert.equal(sanitizeSuggestion('一二三四五六七八九十', { maxChars: 5 }), '一二三四…');
+  assert.equal(sanitizeSuggestion('一二三四五六七八九十', { maxChars: 5, truncate: false }), null);
+  // 配置超过硬上限时夹到 200；不传配置时用默认 80。
+  assert.equal(Array.from(sanitizeSuggestion('字'.repeat(500), { maxChars: 999 })).length, HARD_MAX_SUGGESTION_CHARS);
+  assert.equal(Array.from(sanitizeSuggestion('字'.repeat(500))).length, MAX_SUGGESTION_CHARS);
+});
+
+test('isDuplicateSuggestion 忽略空白、大小写与句末语气标点，但区分不同内容', () => {
+  assert.equal(isDuplicateSuggestion('好的', ['好的。']), true);
+  assert.equal(isDuplicateSuggestion('  好的！！ ', ['“好的”']), true);
+  assert.equal(isDuplicateSuggestion('OK', ['ok!']), true);
+  assert.equal(isDuplicateSuggestion('先别改', ['先改吧']), false);
+  // 空候选本身没有内容，不算重复（交给上层当作无可用文本处理）。
+  assert.equal(isDuplicateSuggestion('', ['']), true);
+  assert.equal(isDuplicateSuggestion('好的', []), false);
+  assert.equal(isDuplicateSuggestion('好的', null), false);
 });
 
 test('buildSuggestionInput 只保留真实用户与有正文的助手消息', () => {

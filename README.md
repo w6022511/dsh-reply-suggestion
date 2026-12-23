@@ -29,7 +29,7 @@
 
 桌面端的 `desktop` profile 由 Electron 应用托管，外部 `dsh plugin` 命令不能直接写入它。请使用应用内的插件管理页：
 
-1. 从 [Releases](https://github.com/w6022511/dsh-reply-suggestion/releases) 下载 `dsh-reply-suggestion-0.1.1.tgz`，记下它的绝对路径（例如 `D:\Downloads\dsh-reply-suggestion-0.1.1.tgz`）。
+1. 从 [Releases](https://github.com/w6022511/dsh-reply-suggestion/releases) 下载 `dsh-reply-suggestion-0.2.0.tgz`，记下它的绝对路径（例如 `D:\Downloads\dsh-reply-suggestion-0.2.0.tgz`）。
 2. 打开左侧 **插件 → 添加插件**，在包名/安装源输入框粘贴该 `.tgz` 的绝对路径。该输入框接受包名、Git 地址、tarball 或本地绝对路径。
 3. 点击 **安装**，完成后点击 **立即启用**；若没有立即启用，在已安装插件卡片中开启 `dsh-reply-suggestion`，再按界面提示刷新页面。
 4. 更新版本时，先在插件管理页卸载旧版，再按上述步骤安装新 `.tgz`；需要卸载时，在插件管理页移除即可。
@@ -39,7 +39,7 @@
 仅当 profile 由 CLI 或自行运行的 Web 服务管理时，才使用命令行安装，并显式指定 profile 名称：
 
 ```powershell
-dsh plugin --profile <profile> add ./dsh-reply-suggestion-0.1.1.tgz
+dsh plugin --profile <profile> add ./dsh-reply-suggestion-0.2.0.tgz
 ```
 
 不要对 Electron 桌面端的 `desktop` profile 执行 `dsh plugin --profile desktop add ...`：DSH 会以 `profile "desktop" is managed exclusively by the Electron application` 拒绝。只用桌面端时，按上一节操作即可。
@@ -52,7 +52,7 @@ cd dsh-reply-suggestion
 npm pack
 ```
 
-随后安装生成的 `dsh-reply-suggestion-0.1.1.tgz`：桌面端在 **插件 → 添加插件** 中填入它的绝对路径；CLI 管理的 profile 使用 `dsh plugin --profile <profile> add ./dsh-reply-suggestion-0.1.1.tgz`。安装完成后确认插件已启用、输入框能正常工作。
+随后安装生成的 `dsh-reply-suggestion-0.2.0.tgz`：桌面端在 **插件 → 添加插件** 中填入它的绝对路径；CLI 管理的 profile 使用 `dsh plugin --profile <profile> add ./dsh-reply-suggestion-0.2.0.tgz`。安装完成后确认插件已启用、输入框能正常工作。
 
 ## 使用
 
@@ -64,20 +64,48 @@ npm pack
 
 `Shift+Tab`、带 `Ctrl` / `Alt` / `Meta` 的组合键、输入法组合输入期间的 `Tab` 都不会被抢占；没有显示建议时，`Tab` 保持 DSH 原有行为。每个会话在一轮完成后最多保留一条建议，新的一轮开始或会话关闭时清空。
 
+## 配置
+
+插件所有行为都有默认值，不写配置即可正常使用。需要调整时，在 profile 配置层写入本插件的 `config` 字段，按需覆盖下面任意一项。插件使用自带的 standard-schema 校验（不依赖 `@deepseek-ai/schemastery`），因此插件管理页不会为它生成可视化配置表单，配置只走配置层。
+
+| 键 | 默认值 | 说明 |
+| --- | --- | --- |
+| `enabled` | `true` | 设为 `false` 时插件完全不注册路由、不发起任何模型调用。 |
+| `provider` / `model` | 空 | 建议请求固定使用的路由。**必须成对填写**才生效；只填一半时继续跟随当前会话当轮的路由。 |
+| `maxChars` | `80` | 单条建议的最大字符数（按 Unicode 码点），超出时截断并补 `…`，硬上限 200。 |
+| `maxTokens` | `160` | 单次建议请求的生成上限。 |
+| `temperature` | `0.3` | 建议请求的温度，范围 0–1.5。 |
+| `timeoutMs` | `25000` | 单次请求超时（毫秒），范围 3000–120000。 |
+| `retry` | `1` | 失败或结果不可用时的重试次数，范围 0–2；`0` 表示只请求一次。 |
+| `dedupe` | `true` | 与最近展示过的建议、会话里最近的用户原话做重复判定；命中则按失败处理（计入重试）。 |
+
+配置解析是**宽松纠正**而不是报错：越界数值夹到合法区间并取整，类型不符（例如 `maxChars: "40"` 这种数字字符串可以，`maxChars: {}` 不行）回退默认值，布尔项同时接受 `true/false`、`1/0`、`yes/no`、`on/off`、`是/否`、`开/关`。因此写错一项不会把插件拦在加载阶段，实际生效值可在插件日志中对照默认值确认。
+
+```yaml
+# profile 配置层示例（节选）
+- insert:
+    - id: dsh-reply-suggestion
+      name: 'dsh-reply-suggestion'
+      config:
+        maxChars: 40
+        retry: 0            # 不想多花配额时关掉重试
+        dedupe: true
+```
+
 ## 隐私与网络
 
 - **不自动发送任何消息**：采纳只是写入草稿，发送按钮仍由你按。
 - **会发起额外模型调用**：每轮助手完成后，插件通过 DSH Host 的 `ctx.llm` 沿用该轮实际的 provider、模型和参数，请求生成一句很短的建议。因此，最近对话的摘要会像正常对话一样发送给你在 DSH 中配置的模型服务商。
-- **发送范围受限制**：只取最近对话中的真实用户消息与有正文的助手消息，最多 12 条；单条只保留尾部最多 1200 字符，总上下文预算不超过 6000 字符；建议输出上限 160 tokens，超时 25 秒。
+- **发送范围受限制**：只取最近对话中的真实用户消息与有正文的助手消息，最多 12 条；单条只保留尾部最多 1200 字符，总上下文预算不超过 6000 字符；建议输出默认上限 160 tokens、超时 25 秒、最多重试 1 次（均可在配置中调整，`retry: 0` 即每轮只请求一次）。
 - **不新增第三方服务**：插件没有遥测、统计、外链请求或第三方依赖；不创建新会话，不占用会话轮次，也不写回会话记录。
-- **建议只存在内存里**：按会话保存在 Host 进程内，最多 80 个 Unicode 码点；Host 重启或插件停用即清空。浏览器通过受 DSH 认证保护的同源 SSE 接收建议。
+- **建议只存在内存里**：按会话保存在 Host 进程内，默认最多 80 个 Unicode 码点；Host 重启或插件停用即清空。浏览器通过受 DSH 认证保护的同源 SSE 接收建议。
 - **不记录敏感正文**：插件日志只记录错误名称或错误码，不打印对话、建议正文或模型凭据。代码仓库中的截图已做裁剪，不含账户、邮箱、路径或服务商信息。
 
-如果你不愿让当前对话再产生一次模型请求，请不要安装本插件；它的核心功能就是在每轮完成后读取最近上下文并向当前模型要一句建议。生成失败时不会重试轰炸，也不会显示报错弹窗。
+如果你不愿让当前对话再产生一次模型请求，请不要安装本插件；它的核心功能就是在每轮完成后读取最近上下文并向当前模型要一句建议。生成失败时最多按 `retry` 重试一次，不会形成重试轰炸，也不会显示报错弹窗。
 
 ## 实现概览
 
-- **Host（`lib/index.js`）**：普通 DSH Host 入口，`inject = ['webServer', 'llm', 'sessions']`。监听 `session/event`，在 `turn/end` 且 `reason.kind === 'completed'` 时触发；记录 `request/header` 路由，调用 `ctx.llm.prepareCall(route, signal)` 与 `call.stream(...)`；`turn/start`、新的完成轮次或 `session/disposed` 会清空旧建议并中止过期生成；子代理会话不触发。推荐文本的净化、历史摘要和块流收集在 `lib/text.js`，按 `block-end` 的 text 块提取，忽略 reasoning / tool-call 块。
+- **Host（`lib/index.js`）**：普通 DSH Host 入口，`inject = ['webServer', 'llm', 'sessions']`，配置契约在 `lib/config.js`（standard-schema v1，Cordis 加载时同步校验）。监听 `session/event`，在 `turn/end` 且 `reason.kind === 'completed'` 时触发；记录 `request/header` 路由，调用 `ctx.llm.prepareCall(route, signal)` 与 `call.stream(...)`；`turn/start`、新的完成轮次或 `session/disposed` 会清空旧建议并通过 `AbortSignal` 中止过期生成；子代理会话不触发。推荐文本的净化、历史摘要、跨轮去重与块流收集在 `lib/text.js`，按 `block-end` 的 text 块提取，忽略 reasoning / tool-call 块。
 - **传输**：同源 `GET /__dsh-reply-suggestion/events` SSE（`auth: 'required'`，沿用 DSH 认证）；新连接或重连先收完整快照，每 20 秒注释心跳。只推送，不开放跨源写入。
 - **Client（`lib/client.js`）**：零构建手写 IIFE Bundle，经平台 `window.__ModuleLoader__` 加载，`inject = ['slots']`，React 从平台 `require('react')` 获取，不打包框架。通过低优先级 `conversation.input.placeholder` slot 链显示建议；由隐藏的 `conversation.input.overlay` 探针找到当前输入框卡片。
 - **Tab 保护**：只在 `event.key === 'Tab'`、无修饰键、焦点位于 `[data-composer-input]` 且该卡片内确有本插件建议时，才拦截事件并调用 `inputActions.setDraft(text)`。已采纳的建议在本页内存中被抑制；若 `setDraft` 抛错则回滚标记，恢复后可再次按 `Tab`。插件停用会清理监听、SSE、slot 注册和内存状态。
@@ -106,9 +134,10 @@ dsh-reply-suggestion/
 ├─ cordis.patch.yml          # 向 profile 注入 dsh-reply-suggestion 加载条目
 ├─ lib/
 │  ├─ index.js               # Host：会话事件、模型调用、内存状态、SSE
+│  ├─ config.js              # 配置契约：standard-schema 校验 + 宽松归一化
 │  ├─ text.js                # 纯文本：建议净化、历史摘要、块流收集
 │  └─ client.js              # 浏览器 IIFE：placeholder slot、Tab 采纳
-├─ test/                     # text.test.mjs / host.test.mjs
+├─ test/                     # text / config / host 三组单测
 ├─ locale/                   # 插件市场中文、英文元数据
 ├─ assets/                   # 市场图标 + 脱敏界面截图
 ├─ screenshots.json          # dsh-market 详情页截图清单

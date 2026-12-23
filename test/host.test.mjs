@@ -90,7 +90,7 @@ function createHarness(options = {}) {
     },
   };
 
-  quietInfo(() => apply(ctx));
+  quietInfo(() => apply(ctx, options.config));
 
   return {
     routes,
@@ -352,7 +352,20 @@ test('模型准备失败只记录无敏感内容的简短错误，不广播也�
 });
 
 test('会话销毁清空建议与客户端断开后不再写入', async () => {
-  const harness = createHarness();
+  // 两轮给不同文案，避免跨轮去重把第二轮也拦掉，这样才能验证“销毁清空”。
+  let round = 0;
+  const harness = createHarness({
+    callFactory(config) {
+      const text = round++ === 0 ? '先别改' : '顺手补个测试吧';
+      const chunks = [
+        { type: 'block-start', index: 0, blockType: 'text' },
+        { type: 'text-delta', index: 0, text },
+        { type: 'block-end', index: 0, block: { type: 'text', text } },
+        { type: 'finish', reason: { kind: 'stop' } },
+      ];
+      return { config: { ...config }, stream: () => streamFrom(chunks) };
+    },
+  });
   const client = openClient(harness);
   const session = makeSession('main', [user('问'), assistant('答')]);
   harness.sessions.set('main', session);
@@ -377,9 +390,140 @@ test('会话销毁清空建议与客户端断开后不再写入', async () => {
   // 下一轮重新生成后，会话销毁应清空建议。
   harness.emit('session/event', session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
   await flush();
-  assert.equal(lastSuggestions(second).main.text, '先别改');
+  assert.equal(lastSuggestions(second).main.text, '顺手补个测试吧');
   harness.emit('session/disposed', session);
   assert.deepEqual(lastSuggestions(second), {});
   harness.dispose();
   assert.equal(second.writableEnded, true);
+});
+
+test('配置项生效：enabled=false 时不注册路由也不请求模型', async () => {
+  const harness = createHarness({ config: { enabled: false } });
+  assert.equal(harness.routes.has(EVENTS_PATH), false);
+  const session = makeSession('main', [user('问'), assistant('答')]);
+  harness.sessions.set('main', session);
+  harness.emit('session/event', session, {
+    type: 'request/header', data: { header: { config: { provider: 'p', model: 'm' } } },
+  });
+  harness.emit('session/event', session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  await flush();
+  assert.equal(harness.prepared.length, 0);
+});
+
+test('配置项生效：provider/model 覆盖会话路由，maxChars 与 maxTokens 传到请求', async () => {
+  const harness = createHarness({
+    config: { provider: 'claude', model: 'haiku', maxChars: 30, maxTokens: 64, temperature: 0.5 },
+  });
+  const client = openClient(harness);
+  const session = makeSession('main', [user('问'), assistant('答')]);
+  harness.sessions.set('main', session);
+  harness.emit('session/event', session, {
+    type: 'request/header', data: { header: { config: { provider: 'p', model: 'm', temperature: 0.9 } } },
+  });
+  harness.emit('session/event', session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  await flush();
+
+  assert.equal(harness.prepared[0].config.provider, 'claude');
+  assert.equal(harness.prepared[0].config.model, 'haiku');
+  assert.equal(harness.prepared[0].config.maxTokens, 64);
+  assert.equal(harness.prepared[0].config.temperature, 0.5);
+  assert.equal(lastSuggestions(client).main.text, '先别改');
+});
+
+test('重试：首次空正文会再请求一次，第二次拿到可用文本则正常广播', async () => {
+  let round = 0;
+  const harness = createHarness({
+    callFactory(config) {
+      const attempt = round++;
+      const chunks = attempt === 0
+        ? [{ type: 'finish', reason: { kind: 'stop' } }]
+        : OK_CHUNKS;
+      return { config: { ...config }, stream: () => streamFrom(chunks) };
+    },
+  });
+  const client = openClient(harness);
+  const session = makeSession('main', [user('问'), assistant('答')]);
+  harness.sessions.set('main', session);
+  harness.emit('session/event', session, {
+    type: 'request/header', data: { header: { config: { provider: 'p', model: 'm' } } },
+  });
+  harness.emit('session/event', session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  await flush();
+
+  assert.equal(harness.prepared.length, 2, '空正文触发一次重试');
+  assert.equal(lastSuggestions(client).main.text, '先别改');
+});
+
+test('重试：两次都空则静默放弃，不广播空建议', async () => {
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => { warnings.push(args.join(' ')); };
+  try {
+    const harness = createHarness({
+      callFactory(config) {
+        return { config: { ...config }, stream: () => streamFrom([{ type: 'finish', reason: { kind: 'stop' } }]) };
+      },
+    });
+    const client = openClient(harness);
+    const session = makeSession('main', [user('问'), assistant('答')]);
+    harness.sessions.set('main', session);
+    harness.emit('session/event', session, {
+      type: 'request/header', data: { header: { config: { provider: 'p', model: 'm' } } },
+    });
+    harness.emit('session/event', session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+    await flush();
+    assert.equal(harness.prepared.length, 2);
+    assert.deepEqual(lastSuggestions(client), {});
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /no usable text after 2 attempts/);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test('去重：与上一条建议重复时重试，重复两次则不展示', async () => {
+  const harness = createHarness();
+  const client = openClient(harness);
+  const session = makeSession('main', [user('问'), assistant('答')]);
+  harness.sessions.set('main', session);
+  harness.emit('session/event', session, {
+    type: 'request/header', data: { header: { config: { provider: 'p', model: 'm' } } },
+  });
+
+  harness.emit('session/event', session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  await flush();
+  assert.equal(lastSuggestions(client).main.text, '先别改');
+
+  // 第二轮模型仍回同一句：turn/start 清空了快照，但跨轮去重记得这句，两次重试都是重复。
+  harness.emit('session/event', session, { type: 'turn/start', data: { turn: 2 } });
+  harness.emit('session/event', session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
+  await flush();
+  assert.deepEqual(lastSuggestions(client), {});
+  assert.equal(harness.prepared.length, 3, '首轮 1 次 + 第二轮重试 2 次');
+});
+
+test('用户原话不会被当成推荐重复展示', async () => {
+  const harness = createHarness({
+    callFactory(config) {
+      const text = '好的';
+      const chunks = [
+        { type: 'block-start', index: 0, blockType: 'text' },
+        { type: 'text-delta', index: 0, text },
+        { type: 'block-end', index: 0, block: { type: 'text', text } },
+        { type: 'finish', reason: { kind: 'stop' } },
+      ];
+      return { config: { ...config }, stream: () => streamFrom(chunks) };
+    },
+  });
+  const client = openClient(harness);
+  const session = makeSession('main', [user('好的'), assistant('已改完，需要我再加测试吗？')]);
+  harness.sessions.set('main', session);
+  harness.emit('session/event', session, {
+    type: 'request/header', data: { header: { config: { provider: 'p', model: 'm' } } },
+  });
+  harness.emit('session/event', session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  await flush();
+  // 模型回 "好的"，与用户上一句完全相同，应被判重并最终不展示。
+  assert.deepEqual(lastSuggestions(client), {});
+  assert.equal(harness.prepared.length, 2);
 });
