@@ -26,9 +26,22 @@ Adds a few context-aware **next-reply suggestions** to DeepSeek Harness's compos
 
 Requires DeepSeek Harness `>= 0.2.1-rc.2` and a desktop or browser Web conversation UI. Verified on DSH `0.2.1-rc.2` desktop.
 
-### Desktop app (recommended)
+### npm (recommended)
 
-The desktop app exclusively manages its Electron `desktop` profile, so an external `dsh plugin` command cannot install into it. Use the in-app Plugins page instead:
+The plugin is published on npm ([dsh-reply-suggestion](https://www.npmjs.com/package/dsh-reply-suggestion)); in mainland China the default npmmirror registry is used, so no GitHub access is needed:
+
+- Desktop app: open **Plugins → Add plugin**, enter `dsh-reply-suggestion` in the package/source field, choose **Install**, then **Enable now** (or switch it on in the installed plugin card and refresh if prompted).
+- CLI-managed profile:
+
+```powershell
+dsh plugin --profile <profile> add dsh-reply-suggestion
+```
+
+If a stale version is resolved from cache, pin the version explicitly: `dsh-reply-suggestion@0.3.0`.
+
+### Desktop app (local tgz fallback)
+
+The desktop app exclusively manages its Electron `desktop` profile, so an external `dsh plugin` command cannot install into it. If npm is unavailable, install from the `.tgz` in the in-app Plugins page:
 
 1. Download `dsh-reply-suggestion-0.3.0.tgz` from [Releases](https://github.com/w6022511/dsh-reply-suggestion/releases) and note its absolute path (for example `C:\Users\you\Downloads\dsh-reply-suggestion-0.3.0.tgz`).
 2. Open **Plugins → Add plugin** in the sidebar and paste the absolute path of the `.tgz` into the package/source field. The field accepts a package name, Git address, tarball, or absolute local path.

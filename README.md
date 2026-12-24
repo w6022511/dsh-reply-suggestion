@@ -26,9 +26,22 @@
 
 要求：DeepSeek Harness `>= 0.2.1-rc.2`，使用桌面端或浏览器的 Web 会话界面。已在 DSH `0.2.1-rc.2` 桌面端验证。
 
-### 桌面端（推荐）
+### npm（推荐）
 
-桌面端的 `desktop` profile 由 Electron 应用托管，外部 `dsh plugin` 命令不能直接写入它。请使用应用内的插件管理页：
+插件已发布到 npm（[dsh-reply-suggestion](https://www.npmjs.com/package/dsh-reply-suggestion)），国内网络默认走 npmmirror 镜像，无需访问 GitHub：
+
+- 桌面端：打开左侧 **插件 → 添加插件**，在包名/安装源输入框填 `dsh-reply-suggestion`，点击 **安装**，完成后点击 **立即启用**；若没有立即启用，在已安装插件卡片中开启 `dsh-reply-suggestion`，再按界面提示刷新页面。
+- CLI 管理的 profile：
+
+```powershell
+dsh plugin --profile <profile> add dsh-reply-suggestion
+```
+
+如果解析到旧版本缓存，可显式指定版本：`dsh-reply-suggestion@0.3.0`。
+
+### 桌面端（本地 tgz，离线 / 回退方案）
+
+桌面端的 `desktop` profile 由 Electron 应用托管，外部 `dsh plugin` 命令不能直接写入它。无法走 npm 时，可在应用内用 `.tgz` 安装：
 
 1. 从 [Releases](https://github.com/w6022511/dsh-reply-suggestion/releases) 下载 `dsh-reply-suggestion-0.3.0.tgz`，记下它的绝对路径（例如 `D:\Downloads\dsh-reply-suggestion-0.3.0.tgz`）。
 2. 打开左侧 **插件 → 添加插件**，在包名/安装源输入框粘贴该 `.tgz` 的绝对路径。该输入框接受包名、Git 地址、tarball 或本地绝对路径。
